@@ -12,6 +12,7 @@
 #include "secret_prompt/prompt_queue.h"
 #include "shell/panel/panel_manager.h"
 #include "ui/builders.h"
+#include "ui/controls/toggle.h"
 #include "ui/palette.h"
 #include "ui/style.h"
 
@@ -330,6 +331,24 @@ void SecretPromptPanel::create() {
   root->addChild(
       ui::row(
           {
+              .out = &m_saveRow,
+              .align = FlexAlign::Center,
+              .gap = Style::spaceMd * scale,
+              .fillWidth = true,
+          },
+          ui::label({
+              .text = i18n::tr("auth.secret-prompt.save"),
+              .fontSize = Style::fontSizeBody * scale,
+              .color = colorSpecFromRole(ColorRole::OnSurfaceVariant),
+              .maxLines = 2,
+              .flexGrow = 1.0F,
+          }),
+          ui::toggle({.out = &m_saveToggle})
+      )
+  );
+  root->addChild(
+      ui::row(
+          {
               .out = &m_buttonRow,
               .align = FlexAlign::Center,
               .justify = FlexJustify::End,
@@ -385,6 +404,8 @@ void SecretPromptPanel::onClose() {
   m_repeatInput = nullptr;
   m_revealButton = nullptr;
   m_mismatchLabel = nullptr;
+  m_saveRow = nullptr;
+  m_saveToggle = nullptr;
   m_buttonRow = nullptr;
   m_cancelButton = nullptr;
   m_notOkButton = nullptr;
@@ -464,6 +485,8 @@ void SecretPromptPanel::show(const secret_prompt::QueuedPrompt& prompt) {
       || m_repeatInput == nullptr
       || m_revealButton == nullptr
       || m_mismatchLabel == nullptr
+      || m_saveRow == nullptr
+      || m_saveToggle == nullptr
       || m_buttonRow == nullptr
       || m_cancelButton == nullptr
       || m_notOkButton == nullptr
@@ -493,6 +516,11 @@ void SecretPromptPanel::show(const secret_prompt::QueuedPrompt& prompt) {
   setRevealed(false);
   m_mismatchLabel->setText(request.repeatError.empty() ? i18n::tr("auth.secret-prompt.mismatch") : request.repeatError);
   setMismatch(false);
+
+  // Off for every prompt until the user turns it on; never for an answer typed in clear: a host
+  // key answer or a username isn't a secret.
+  m_saveRow->setVisible(pin && request.offerSave && !request.visibleInput);
+  m_saveToggle->setCheckedImmediate(false);
 
   // MESSAGE and CONFIRM --one-button: a single OK. A notice from ssh (SSH_ASKPASS_PROMPT=none):
   // a single Dismiss; it also closes when ssh is done with it.
@@ -534,8 +562,9 @@ void SecretPromptPanel::submit() {
     return;
   }
   std::string value = m_input->value();
+  const bool save = m_saveToggle != nullptr && m_saveToggle->checked() && !current->request.visibleInput;
   clearInputs();
-  m_queue->answer(value); // wipes `value`
+  m_queue->answer(value, save); // wipes `value`
 }
 
 void SecretPromptPanel::decline() {
